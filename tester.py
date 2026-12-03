@@ -8,7 +8,7 @@ import diffsim
 from config import PREFIX
 
 
-checkpoint_name = '2026-06-04-07-22-35_DynaFlow'
+checkpoint_name = 'REPLACE_WITH_COMMAND_ONLY_CHECKPOINT'
 target_epoch = 1000
 
 load_dir = os.path.join(PREFIX, 'checkpoints', checkpoint_name)
@@ -18,7 +18,7 @@ env = diffsim.Env()
 abstract_model = nnx.eval_shape(lambda: module.DiT1d(
     in_dim=env.state_dim,
     out_dim=env.act_dim,
-    attr_dim=None,
+    attr_dim=4,  # command only; no robot observation
     d_model=384,
     n_heads=3,
     depth=3,
