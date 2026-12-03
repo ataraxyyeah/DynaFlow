@@ -128,7 +128,7 @@ class Env:
         mjx_data = mjx.make_data(self.mjx_model).replace(qpos=q0, qvel=dq0)
 
         jit_step = jax.jit(partial(control_step, mjx_model=self.mjx_model, n_substeps=self.n_substeps))
-        jit_infer = jax.jit(lambda noise, t: model(noise, t))
+        jit_infer = jax.jit(lambda noise, t, attr: model(noise, t, attr))
 
         video_path = Path(name)
         video_path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,13 +145,14 @@ class Env:
         for i in tqdm(range(horizon), desc="Rendering.."):
             mj_data = mjx.get_data(self.mj_model, mjx_data)
 
-            # Keep an explicit batch dimension for the unconditional DiT.
+            # Preserve the batch dimension for the time embedding.
             t = jnp.array([[0.]])
             rng, s_key = jax.random.split(rng)
             s0 = jax.random.normal(s_key, shape=(1, 16, 37))
-            # v_command remains in the API, but the ablated model cannot use it.
+            command = jnp.array([v_command])
+            # The 4-D command is the only policy condition.
 
-            normed_actions = jit_infer(s0, t)
+            normed_actions = jit_infer(s0, t, command)
             action = self.scale_action(normed_actions[0, 0, :])
             mjx_data = jit_step(data=mjx_data, u=action)
 
@@ -170,7 +171,7 @@ class Env:
         mjx_data = mjx.make_data(self.mjx_model).replace(qpos=q0, qvel=dq0)
 
         jit_step = jax.jit(partial(control_step, mjx_model=self.mjx_model, n_substeps=self.n_substeps))
-        jit_infer = jax.jit(lambda noise, t: model(noise, t))
+        jit_infer = jax.jit(lambda noise, t, attr: model(noise, t, attr))
 
         video_path = Path(name)
         video_path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,14 +189,15 @@ class Env:
         for i in tqdm(range(horizon), desc="Rendering.."):
             mj_data = mjx.get_data(self.mj_model, mjx_data)
 
-            # Keep an explicit batch dimension for the unconditional DiT.
+            # Preserve the batch dimension for the time embedding.
             t = jnp.array([[0.]])
             rng, s_key = jax.random.split(rng)
             s0 = jax.random.normal(s_key, shape=(1, 16, 37))
-            # v_command remains in the API, but the ablated model cannot use it.
+            command = jnp.array([v_command])
+            # The 4-D command is the only policy condition.
 
             if i % window == 0:
-                normed_actions = jit_infer(s0, t)
+                normed_actions = jit_infer(s0, t, command)
                 actions = self.scale_action(normed_actions[0, :, :])
             mjx_data = jit_step(data=mjx_data, u=actions[i % window])
 
