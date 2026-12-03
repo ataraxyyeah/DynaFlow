@@ -13,7 +13,7 @@ class DynaFlow:
         self.action_model = action_model
         self.env = env
         self.normalizer = normalizer
-        self.jit_infer = jax.jit(lambda noise, t: self.action_model(noise, t))
+        self.jit_infer = jax.jit(lambda noise, t, attr: self.action_model(noise, t, attr))
 
     def x1_prediction(self,
                       xt: jnp.ndarray,
@@ -21,10 +21,9 @@ class DynaFlow:
                       t: jnp.ndarray,
                       command: jnp.ndarray) -> Tuple[jnp.ndarray, jnp.ndarray]:
         q0, dq0 = jnp.split(init_state, [self.env.mj_model.nq], axis=-1)
-        # init_state is needed for physical rollout, not as policy conditioning.
-        # command is retained only for API compatibility and is ignored.
+        # init_state initializes physics; only command conditions the model.
         t = t.reshape((-1, 1))
-        actions_norm = self.jit_infer(xt, t)
+        actions_norm = self.jit_infer(xt, t, command)
         actions = self.env.scale_action(actions_norm)
 
         rollout_traj = diffsim.batched_rollout(self.env, q0, dq0, actions)
