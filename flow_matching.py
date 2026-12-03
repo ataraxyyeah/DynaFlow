@@ -4,7 +4,6 @@ from functools import partial
 from typing import Tuple
 
 import diffsim
-from diffsim import state_to_obs
 
 
 class DynaFlow:
@@ -14,7 +13,7 @@ class DynaFlow:
         self.action_model = action_model
         self.env = env
         self.normalizer = normalizer
-        self.jit_infer = jax.jit(lambda noise, t, attr: self.action_model(noise, t, attr))
+        self.jit_infer = jax.jit(lambda noise, t: self.action_model(noise, t))
 
     def x1_prediction(self,
                       xt: jnp.ndarray,
@@ -22,10 +21,10 @@ class DynaFlow:
                       t: jnp.ndarray,
                       command: jnp.ndarray) -> Tuple[jnp.ndarray, jnp.ndarray]:
         q0, dq0 = jnp.split(init_state, [self.env.mj_model.nq], axis=-1)
-        obs = state_to_obs(q0, dq0)
-        attr = jnp.concatenate([obs, command], axis=-1)
-
-        actions_norm = self.jit_infer(xt, t, attr)
+        # init_state is needed for physical rollout, not as policy conditioning.
+        # command is retained only for API compatibility and is ignored.
+        t = t.reshape((-1, 1))
+        actions_norm = self.jit_infer(xt, t)
         actions = self.env.scale_action(actions_norm)
 
         rollout_traj = diffsim.batched_rollout(self.env, q0, dq0, actions)
