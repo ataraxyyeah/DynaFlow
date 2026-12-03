@@ -128,7 +128,7 @@ class Env:
         mjx_data = mjx.make_data(self.mjx_model).replace(qpos=q0, qvel=dq0)
 
         jit_step = jax.jit(partial(control_step, mjx_model=self.mjx_model, n_substeps=self.n_substeps))
-        jit_infer = jax.jit(lambda noise, t, attr: model(noise, t, attr))
+        jit_infer = jax.jit(lambda noise, t: model(noise, t))
 
         video_path = Path(name)
         video_path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,14 +145,13 @@ class Env:
         for i in tqdm(range(horizon), desc="Rendering.."):
             mj_data = mjx.get_data(self.mj_model, mjx_data)
 
-            obs = state_to_obs(mj_data.qpos[None, :], mj_data.qvel[None, :])
-            t = jnp.array([0.])
+            # Keep an explicit batch dimension for the unconditional DiT.
+            t = jnp.array([[0.]])
             rng, s_key = jax.random.split(rng)
             s0 = jax.random.normal(s_key, shape=(1, 16, 37))
-            command = jnp.array([v_command])
-            attr = jnp.concatenate([obs, command], axis=-1)
+            # v_command remains in the API, but the ablated model cannot use it.
 
-            normed_actions = jit_infer(s0, t, attr)
+            normed_actions = jit_infer(s0, t)
             action = self.scale_action(normed_actions[0, 0, :])
             mjx_data = jit_step(data=mjx_data, u=action)
 
@@ -171,7 +170,7 @@ class Env:
         mjx_data = mjx.make_data(self.mjx_model).replace(qpos=q0, qvel=dq0)
 
         jit_step = jax.jit(partial(control_step, mjx_model=self.mjx_model, n_substeps=self.n_substeps))
-        jit_infer = jax.jit(lambda noise, t, attr: model(noise, t, attr))
+        jit_infer = jax.jit(lambda noise, t: model(noise, t))
 
         video_path = Path(name)
         video_path.parent.mkdir(parents=True, exist_ok=True)
@@ -189,15 +188,14 @@ class Env:
         for i in tqdm(range(horizon), desc="Rendering.."):
             mj_data = mjx.get_data(self.mj_model, mjx_data)
 
-            obs = state_to_obs(mj_data.qpos[None, :], mj_data.qvel[None, :])
-            t = jnp.array([0.])
+            # Keep an explicit batch dimension for the unconditional DiT.
+            t = jnp.array([[0.]])
             rng, s_key = jax.random.split(rng)
             s0 = jax.random.normal(s_key, shape=(1, 16, 37))
-            command = jnp.array([v_command])
-            attr = jnp.concatenate([obs, command], axis=-1)
+            # v_command remains in the API, but the ablated model cannot use it.
 
             if i % window == 0:
-                normed_actions = jit_infer(s0, t, attr)
+                normed_actions = jit_infer(s0, t)
                 actions = self.scale_action(normed_actions[0, :, :])
             mjx_data = jit_step(data=mjx_data, u=actions[i % window])
 
