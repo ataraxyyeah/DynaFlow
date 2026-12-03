@@ -10,13 +10,12 @@ import module
 import loadData
 import diffsim
 from utils import Timer, Logger, save_code_snapshot
-from diffsim import state_to_obs
 import datetime
 
 from config import PREFIX
 
 
-EXPERIMENT_NAME = "DynaFlow"
+EXPERIMENT_NAME = "DynaFlow_no_condition"
 
 
 start_time = datetime.datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
@@ -76,12 +75,11 @@ key, subkey = jax.random.split(key)  # Split the JAX PRNG key for initialization
 D_MODEL = 384
 N_HEADS = 3
 DEPTH = 3
-COMMAND_MASK_PROB = 0.1
 
 model = module.DiT1d(
     in_dim=env.state_dim,
     out_dim=env.act_dim,
-    attr_dim = env.obs_dim + 4,
+    attr_dim = None,
     d_model = D_MODEL,
     n_heads = N_HEADS,
     depth=DEPTH,
@@ -101,14 +99,11 @@ def train_step(model, optimizer, batch, rng: nnx.Rngs):
 
   def loss_fn(model: nnx.Module, batch, rng: nnx.Rngs):
     # unwrap batch
-    traj, cond, command = batch
+    traj, _cond, _command = batch  # Dataset API unchanged; not fed to the model.
     B, H, _ = traj.shape
 
-    rng, key_t, key_s0, key_o, key_mask = jax.random.split(rng,5)
-
-    command_mask = jax.random.uniform(key_mask, shape=(B,)) < COMMAND_MASK_PROB
-    command_with_gait_zeroed = command.at[:, 0].set(0.0)
-    command = jnp.where(command_mask[:, None], command_with_gait_zeroed, command)
+    # Keep the original PRNG split so t, noise, and randomization match the baseline.
+    rng, key_t, key_s0, key_o, _key_mask = jax.random.split(rng, 5)
 
     # sample flow time t
     t = jax.random.uniform(key_t, shape=(B, 1))
@@ -117,7 +112,7 @@ def train_step(model, optimizer, batch, rng: nnx.Rngs):
     true_states = jnp.concatenate([true_norm[...,:2], true_unnorm[...,2:]], axis=-1)
 
     # for init state randomization
-    state_noise = jax.random.uniform(key_o, shape=cond[0].shape) * 2 - 1
+    state_noise = jax.random.uniform(key_o, shape=true_states[:, 0, :].shape) * 2 - 1
     noise_scales = jnp.zeros_like(state_noise)
     noise_scales = noise_scales.at[:, 7:19].set(0.05)
     noise_scales = noise_scales.at[:, 19:22].set(0.1)
@@ -126,15 +121,13 @@ def train_step(model, optimizer, batch, rng: nnx.Rngs):
     state_noise = state_noise * noise_scales
     true_states = true_states.at[:, 0].add(state_noise)
 
-    obs = state_to_obs(true_states[:,0, :19], true_states[:,0, 19:])
-
     # sample initial state trajectory
     s0 = jax.random.normal(key_s0, shape=true_norm.shape)
     st = t[:, None, :] * true_norm + (1 - t)[:, None, :] * s0
 
     # inference action trajectory
-    attr = jnp.concatenate([obs, command], axis=-1)
-    actions_norm = model(st, t, attr)
+    # No observation or command is passed to the action predictor.
+    actions_norm = model(st, t)
     # actions = actions_norm * ACTION_SCALE
     actions = env.scale_action(actions_norm)
 
@@ -249,7 +242,7 @@ for epoch in range(MAX_STEPS):
             abstract_model = nnx.eval_shape(lambda: module.DiT1d(
                                                 in_dim=env.state_dim,
                                                 out_dim=env.act_dim,
-                                                attr_dim = env.obs_dim + 4,
+                                                attr_dim = None,
                                                 d_model = D_MODEL,
                                                 n_heads = N_HEADS,
                                                 depth=DEPTH,
